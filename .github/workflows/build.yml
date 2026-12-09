@@ -1,0 +1,66 @@
+name: build
+
+on:
+  push:
+    branches: [ main ]
+    tags: [ 'v*' ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Build rick.exe
+        run: rustc -O -o rick.exe src/rick.rs
+
+      - name: Smoke test (offline animation, 1 loop)
+        run: |
+          .\rick.exe anim .\rick.dat --loops 1 --fps 60 | Out-Null
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rick.exe
+          path: rick.exe
+
+  python:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ ubuntu-latest, macos-latest ]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Byte-compile
+        run: python -m py_compile rick.py
+
+      - name: Offline animation (1 loop)
+        run: |
+          python rick.py --anim --loops 1 > /dev/null
+          echo ok
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/')
+    needs: [ windows, python ]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: rick.exe
+
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: rick.exe
+          generate_release_notes: true

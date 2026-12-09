@@ -1,0 +1,17 @@
+# кэш скачанных клипов — не коммитим
+cache/
+*.mp4
+
+# собранный бинарь и локальные пути
+rick.exe
+ffmpeg.path
+
+# python
+__pycache__/
+*.pyc
+
+# мусор
+*.log
+tmp/
+.DS_Store
+Thumbs.db
