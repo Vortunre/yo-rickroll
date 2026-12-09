@@ -49,6 +49,15 @@ extern "system" {
     fn SetConsoleCtrlHandler(f: Option<extern "system" fn(u32) -> i32>, add: i32) -> i32;
 }
 
+#[link(name = "winmm")]
+extern "system" {
+    fn PlaySoundW(sound: *const u16, hmod: isize, flags: u32) -> i32;
+}
+
+const SND_ASYNC: u32 = 0x0001;
+const SND_NODEFAULT: u32 = 0x0002;
+const SND_FILENAME: u32 = 0x0002_0000;
+
 extern "system" fn on_ctrl(_sig: u32) -> i32 {
     STOP.store(true, Ordering::SeqCst);
     1
@@ -200,7 +209,8 @@ fn probe_video(ffprobe: &str, path: &str) -> (f32, f32, f32) {
     (dur, w, h)
 }
 
-fn fit(cols: usize, rows: usize, blocks: bool, vw: f32, vh: f32) -> (usize, usize, usize, usize) {
+fn fit(cols: usize, rows: usize, blocks: bool, vw: f32, vh: f32, cover: bool)
+       -> (usize, usize, usize, usize) {
     let (max_w, max_h, eff_h) = if blocks {
         (cols, rows * 2, vh)
     } else {
@@ -208,13 +218,23 @@ fn fit(cols: usize, rows: usize, blocks: bool, vw: f32, vh: f32) -> (usize, usiz
     };
     let sx = max_w as f32 / vw;
     let sy = max_h as f32 / eff_h;
-    let s = if sx < sy { sx } else { sy };
-    let mut w = (vw * s) as usize;
-    let mut h = (eff_h * s) as usize;
+    // cover — заполняем весь экран с обрезкой, contain — вписываем целиком с полями
+    let s = if cover {
+        if sx > sy { sx } else { sy }
+    } else {
+        if sx < sy { sx } else { sy }
+    };
+    let mut w = (vw * s).round() as usize;
+    let mut h = (eff_h * s).round() as usize;
     if w < 2 { w = 2; }
     if h < 2 { h = 2; }
     if blocks && h % 2 == 1 { h += 1; }
-    if h > max_h { h = max_h; }
+    if cover {
+        if w < max_w { w = max_w; }
+        if h < max_h { h = max_h; }
+    } else if h > max_h {
+        h = max_h;
+    }
     (w, h, max_w, max_h)
 }
 
@@ -406,7 +426,7 @@ impl Encoder {
 }
 
 fn play_video(clip: &str, fps: u32, blocks: bool, width: usize, no_audio: bool,
-              duration: f32) -> i32 {
+              duration: f32, cover: bool) -> i32 {
     let ffmpeg = match ffmpeg_path() {
         Some(p) => p,
         None => {
@@ -427,12 +447,17 @@ fn play_video(clip: &str, fps: u32, blocks: bool, width: usize, no_audio: bool,
     if width > 0 {
         cols = width;
     }
-    let (w, h, cw, ch) = fit(cols, rows, blocks, vw, vh);
+    let (w, h, cw, ch) = fit(cols, rows, blocks, vw, vh, cover);
 
-    let vf = format!(
-        "fps={},scale={}:{}:flags=lanczos,pad={}:{}:(ow-iw)/2:(oh-ih)/2:black",
-        fps, w, h, cw, ch
-    );
+    let vf = if cover {
+        // заполняем экран целиком: масштабируем «внахлёст» и обрезаем по центру
+        format!("fps={},scale={}:{}:flags=lanczos,crop={}:{}", fps, w, h, cw, ch)
+    } else {
+        format!(
+            "fps={},scale={}:{}:flags=lanczos,pad={}:{}:(ow-iw)/2:(oh-ih)/2:black",
+            fps, w, h, cw, ch
+        )
+    };
 
     let mut child: Child = match Command::new(&ffmpeg)
         .args(&["-hide_banner", "-loglevel", "error", "-i", clip, "-an", "-vf", &vf,
@@ -527,7 +552,7 @@ fn play_video(clip: &str, fps: u32, blocks: bool, width: usize, no_audio: bool,
     0
 }
 
-fn play_anim(path: &str, fps: u32, loops: u32) -> i32 {
+fn play_anim(path: &str, fps: u32, loops: u32, no_audio: bool) -> i32 {
     let data = match fs::read(path) {
         Ok(d) => d,
         Err(e) => {
@@ -553,11 +578,28 @@ fn play_anim(path: &str, fps: u32, loops: u32) -> i32 {
 
     let _raw = RawMode::enter();
     let mut sink = io::stdout();
+
+    // звук без ffmpeg: winmm.PlaySound играет WAV рядом с rick.exe
+    let wav = format!("{}\\rick.wav", exe_dir());
+    let has_wav = !no_audio && fs::metadata(&wav).is_ok();
+    let wav_wide: Vec<u16> = wav.encode_utf16().chain(std::iter::once(0)).collect();
+    let mut sound_on = false;
+
     let step = 1.0f64 / if fps == 0 { 18 } else { fps } as f64;
     for _ in 0..loops.max(1) {
+        if has_wav {
+            // на каждом повторе перезапускаем звук с начала
+            let ok = unsafe {
+                PlaySoundW(wav_wide.as_ptr(), 0, SND_FILENAME | SND_ASYNC | SND_NODEFAULT)
+            };
+            sound_on = ok != 0;
+        }
         let sw = Instant::now();
         for (n, (idx, len)) in frames.iter().enumerate() {
             if STOP.load(Ordering::SeqCst) {
+                if sound_on {
+                    unsafe { PlaySoundW(std::ptr::null(), 0, 0) };
+                }
                 return 0;
             }
             let _ = sink.write_all(&data[*idx..*idx + *len]);
@@ -568,6 +610,9 @@ fn play_anim(path: &str, fps: u32, loops: u32) -> i32 {
                 std::thread::sleep(Duration::from_secs_f64(target - elapsed));
             }
         }
+    }
+    if sound_on {
+        unsafe { PlaySoundW(std::ptr::null(), 0, 0) };
     }
     0
 }
@@ -586,6 +631,7 @@ fn main() {
     let mut target: Option<String> = None;
     let mut force_anim = false;
     let mut force_video = false;
+    let mut cover = true;
 
     let mut i = 0;
     while i < args.len() {
@@ -593,6 +639,7 @@ fn main() {
         match a.as_str() {
             "play" => force_video = true,
             "anim" => force_anim = true,
+            "--anim" => force_anim = true,
             "--fps" => {
                 i += 1;
                 fps_given = true;
@@ -606,6 +653,10 @@ fn main() {
             "--loops" => { i += 1; loops = args.get(i).and_then(|v| v.parse().ok()).unwrap_or(2); }
             "--duration" => { i += 1; duration = args.get(i).and_then(|v| v.parse().ok()).unwrap_or(0.0); }
             "--no-audio" => no_audio = true,
+            "--fit" => {
+                i += 1;
+                cover = args.get(i).map(|v| v != "contain").unwrap_or(true);
+            }
             "--blocks" => mode_blocks = true,
             "--help" | "-h" => {
                 println!("rick.exe [play|anim] <file> [--fps N] [--mode ascii|blocks] [--width N] [--no-audio] [--loops N]");
@@ -619,33 +670,42 @@ fn main() {
     let code = match target {
         Some(t) => {
             if force_anim || (!force_video && t.to_lowercase().ends_with(".dat")) {
-                play_anim(&t, if fps_given { fps } else { 18 }, loops)
+                play_anim(&t, if fps_given { fps } else { 18 }, loops, no_audio)
             } else {
-                play_video(&t, fps, mode_blocks, width, no_audio, duration)
+                play_video(&t, fps, mode_blocks, width, no_audio, duration, cover)
             }
         }
         None => {
             // авто: клип из cache\ рядом с exe, иначе встроенная анимация
             let dir = exe_dir();
-            let mut clip: Option<String> = None;
-            if let Ok(rd) = fs::read_dir(format!("{}\\cache", dir)) {
-                for entry in rd.flatten() {
-                    let p = entry.path();
-                    let name = p.to_string_lossy().to_lowercase();
-                    if name.ends_with(".mp4") {
-                        clip = Some(p.to_string_lossy().to_string());
-                        break;
+            let anim = format!("{}\\rick.dat", dir);
+            if force_anim {
+                if fs::metadata(&anim).is_ok() {
+                    play_anim(&anim, if fps_given { fps } else { 18 }, loops, no_audio)
+                } else {
+                    eprintln!("нет rick.dat рядом с rick.exe");
+                    1
+                }
+            } else {
+                let mut clip: Option<String> = None;
+                if let Ok(rd) = fs::read_dir(format!("{}\\cache", dir)) {
+                    for entry in rd.flatten() {
+                        let p = entry.path();
+                        let name = p.to_string_lossy().to_lowercase();
+                        if name.ends_with(".mp4") {
+                            clip = Some(p.to_string_lossy().to_string());
+                            break;
+                        }
                     }
                 }
-            }
-            let anim = format!("{}\\rick.dat", dir);
-            if let (Some(c), Some(_)) = (&clip, ffmpeg_path()) {
-                play_video(c, fps, mode_blocks, width, no_audio, duration)
-            } else if fs::metadata(&anim).is_ok() {
-                play_anim(&anim, 18, loops)
-            } else {
-                eprintln!("нет ни cache\\*.mp4, ни rick.dat рядом с rick.exe");
-                1
+                if let (Some(c), Some(_)) = (&clip, ffmpeg_path()) {
+                    play_video(c, fps, mode_blocks, width, no_audio, duration, cover)
+                } else if fs::metadata(&anim).is_ok() {
+                    play_anim(&anim, 18, loops, no_audio)
+                } else {
+                    eprintln!("нет ни cache\\*.mp4, ни rick.dat рядом с rick.exe");
+                    1
+                }
             }
         }
     };
