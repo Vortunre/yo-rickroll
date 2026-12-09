@@ -5,13 +5,22 @@
 
 ![кадры](docs/preview.png)
 
+## Установка одной командой (Windows, без интернета не нужен только первый шаг)
+
+```powershell
+$p="$env:TEMP\rickroll"; iwr -useb https://github.com/Vortunre/yo-rickroll/releases/latest/download/rickroll-mini.zip -OutFile "${p}.zip"; Expand-Archive "${p}.zip" $p -Force; & "$p\run.cmd"
+```
+
+Скачивает 0.9 МБ, распаковывает в `%TEMP%` и сразу играет — ни Python, ни ffmpeg не нужны.
+Для полного видео со звуком возьми `rickroll-full.zip` (224 МБ) из [Releases](https://github.com/Vortunre/yo-rickroll/releases/latest).
+
 ## Быстрый старт
 
 ### Windows
 
 ```bat
-git clone https://github.com/<user>/rickroll.git
-cd rickroll
+git clone https://github.com/Vortunre/yo-rickroll.git
+cd yo-rickroll
 install.cmd
 ```
 
@@ -21,8 +30,8 @@ install.cmd
 ### Linux / macOS
 
 ```sh
-git clone https://github.com/<user>/rickroll.git
-cd rickroll
+git clone https://github.com/Vortunre/yo-rickroll.git
+cd yo-rickroll
 ./install.sh          # ставит ~/.local/bin/ё и ~/.local/bin/rick
 ё --anim              # офлайн-анимация, без сети и ffmpeg
 ```
