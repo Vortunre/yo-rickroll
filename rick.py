@@ -522,11 +522,12 @@ def snapshot(clip: str, dest: str, at: float, args) -> None:
 # экспорт автономной ANSI-анимации (проигрывается без Python и ffmpeg)
 # --------------------------------------------------------------------------- #
 def export_ansi(clip: str, dest: str, seconds: float, fps: int, args,
-                cols: int = 100, rows: int = 30) -> None:
+                cols: int = 110, rows: int = 32) -> None:
+    mode = getattr(args, "mode", "blocks")
     dur, vw, vh = probe(clip)
-    w, h, W, H = fit_geometry(cols, rows, "ascii", vw, vh)
+    w, h, W, H = fit_geometry(cols, rows, mode, vw, vh)
     boost_luma = args.luma if args.luma else 205.0
-    enc = Encoder(W, H, "ascii", True, args.ramp, 1.0, True, boost_luma, True)
+    enc = Encoder(W, H, mode, True, args.ramp, 1.0, True, boost_luma, True)
     cmd = [ffmpeg(), "-hide_banner", "-loglevel", "error", "-t", str(seconds), "-i", clip,
            "-an", "-vf", f"fps={fps}," + vf_chain(w, h, W, H),
            "-f", "rawvideo", "-pix_fmt", "rgb24", "-"]

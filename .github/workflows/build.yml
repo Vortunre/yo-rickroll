@@ -28,7 +28,7 @@ jobs:
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force dist | Out-Null
-          $files = @('rick.exe', 'rick.dat', 'run.cmd', 'install.cmd', 'install.ps1', 'uninstall.ps1', 'play.ps1', 'README.md', 'LICENSE', ([string][char]0x0451 + '.cmd'), ([string][char]0x0451 + '.bat'))
+          $files = @('rick.exe', 'rick.dat', 'rick.wav', 'run.cmd', 'install.cmd', 'install.ps1', 'uninstall.ps1', 'play.ps1', 'README.md', 'LICENSE', ([string][char]0x0451 + '.cmd'), ([string][char]0x0451 + '.bat'))
           foreach ($f in $files) { if (Test-Path $f) { Copy-Item $f dist } }
           Compress-Archive -Path dist\* -DestinationPath rickroll-mini.zip -Force
           Get-Item rickroll-mini.zip | Select-Object Name, Length
