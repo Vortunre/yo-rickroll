@@ -13,7 +13,7 @@ Write-Host '  -----------------------------------------' -ForegroundColor DarkGr
 New-Item -ItemType Directory -Force -Path $dest | Out-Null
 New-Item -ItemType Directory -Force -Path (Join-Path $dest 'cache') | Out-Null
 
-$files = @('rick.exe', 'rick.py', 'rick.dat', 'play.ps1', 'rick.cmd', 'README.md', 'install.ps1', 'install.cmd', 'uninstall.ps1')
+$files = @('rick.exe', 'ffmpeg.exe', 'ffplay.exe', 'ffprobe.exe', 'rick.py', 'rick.dat', 'play.ps1', 'rick.cmd', 'README.md', 'LICENSE', 'install.ps1', 'install.cmd', 'uninstall.ps1')
 $copied = 0
 foreach ($f in $files) {
     $p = Join-Path $src $f
