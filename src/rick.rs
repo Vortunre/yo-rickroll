@@ -448,18 +448,13 @@ fn play_video(clip: &str, fps: u32, blocks: bool, width: usize, no_audio: bool,
         }
     };
 
+    let ffplay_path = if no_audio {
+        None
+    } else {
+        sibling(&ffmpeg, "ffplay.exe").or_else(|| find_exe("ffplay.exe"))
+    };
     let mut audio: Option<Child> = None;
-    if !no_audio {
-        let ffplay = sibling(&ffmpeg, "ffplay.exe").or_else(|| find_exe("ffplay.exe"));
-        if let Some(ffplay) = ffplay {
-            audio = Command::new(ffplay)
-                .args(&["-nodisp", "-autoexit", "-loglevel", "quiet", "-infbuf", clip])
-                .stdout(Stdio::null())
-                .stderr(Stdio::null())
-                .spawn()
-                .ok();
-        }
-    }
+    let mut audio_started = false;
 
     let mut stdout = child.stdout.take().unwrap();
     let frame_bytes = cw * ch * 3;
@@ -500,6 +495,23 @@ fn play_video(clip: &str, fps: u32, blocks: bool, width: usize, no_audio: bool,
         }
         let _ = sink.write_all(&frame_out);
         let _ = sink.flush();
+
+        // звук стартует после первого кадра — меньше расхождения с картинкой
+        if !audio_started {
+            audio_started = true;
+            if let Some(fp) = &ffplay_path {
+                match Command::new(fp)
+                    .args(&["-nodisp", "-autoexit", "-loglevel", "quiet", "-infbuf", clip])
+                    .stdout(Stdio::null())
+                    .stderr(Stdio::null())
+                    .spawn()
+                {
+                    Ok(c) => audio = Some(c),
+                    Err(_) => eprintln!("не удалось запустить ffplay — играю без звука"),
+                }
+            }
+        }
+
         shown += 1;
         let t = shown as f64 * step;
         if duration > 0.0 && t >= duration as f64 {
@@ -564,8 +576,9 @@ fn main() {
     setup_console();
     let args: Vec<String> = env::args().skip(1).collect();
 
-    let mut fps: u32 = 24;
-    let mut mode_blocks = false;
+    let mut fps: u32 = 30;
+    let mut fps_given = false;
+    let mut mode_blocks = true;
     let mut width: usize = 0;
     let mut no_audio = false;
     let mut loops: u32 = 2;
@@ -580,10 +593,14 @@ fn main() {
         match a.as_str() {
             "play" => force_video = true,
             "anim" => force_anim = true,
-            "--fps" => { i += 1; fps = args.get(i).and_then(|v| v.parse().ok()).unwrap_or(24); }
+            "--fps" => {
+                i += 1;
+                fps_given = true;
+                fps = args.get(i).and_then(|v| v.parse().ok()).unwrap_or(30);
+            }
             "--mode" => {
                 i += 1;
-                mode_blocks = args.get(i).map(|v| v == "blocks").unwrap_or(false);
+                mode_blocks = args.get(i).map(|v| v == "blocks").unwrap_or(true);
             }
             "--width" => { i += 1; width = args.get(i).and_then(|v| v.parse().ok()).unwrap_or(0); }
             "--loops" => { i += 1; loops = args.get(i).and_then(|v| v.parse().ok()).unwrap_or(2); }
@@ -602,7 +619,7 @@ fn main() {
     let code = match target {
         Some(t) => {
             if force_anim || (!force_video && t.to_lowercase().ends_with(".dat")) {
-                play_anim(&t, if fps == 24 { 18 } else { fps }, loops)
+                play_anim(&t, if fps_given { fps } else { 18 }, loops)
             } else {
                 play_video(&t, fps, mode_blocks, width, no_audio, duration)
             }

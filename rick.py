@@ -593,13 +593,13 @@ def main(argv: list[str]) -> int:
         description="Рикролл в символах прямо в командной строке.")
     ap.add_argument("-u", "--url", default=DEFAULT_URL, help="ссылка RuTube или id видео")
     ap.add_argument("--cookies", default=None)
-    ap.add_argument("--mode", choices=["ascii", "blocks"], default="ascii")
+    ap.add_argument("--mode", choices=["ascii", "blocks"], default="blocks")
     ap.add_argument("--ramp", default=RAMP)
     ap.add_argument("--gamma", type=float, default=1.0)
     ap.add_argument("--luma", type=float, default=205.0, help="целевая яркость цвета символов (0 = без подтяжки)")
     ap.add_argument("--no-stretch", dest="stretch", action="store_false",
                     help="не растягивать контраст по кадру")
-    ap.add_argument("--fps", type=int, default=24)
+    ap.add_argument("--fps", type=int, default=30)
     ap.add_argument("--width", type=int, default=0)
     ap.add_argument("--duration", type=float, default=0.0,
                     help="сколько секунд играть (0 — весь скачанный клип)")
