@@ -22,20 +22,26 @@ jobs:
         run: rustc -O -o rick.exe src/rick.rs
 
       - name: Smoke test (offline animation, 1 loop)
+        run: .\rick.exe anim .\rick.dat --loops 1 --fps 60 | Out-Null
+
+      - name: Package mini bundle
+        shell: pwsh
         run: |
-          .\rick.exe anim .\rick.dat --loops 1 --fps 60 | Out-Null
+          New-Item -ItemType Directory -Force dist | Out-Null
+          $files = @('rick.exe', 'rick.dat', 'run.cmd', 'install.cmd', 'install.ps1', 'uninstall.ps1', 'play.ps1', 'README.md', 'LICENSE', ([string][char]0x0451 + '.cmd'), ([string][char]0x0451 + '.bat'))
+          foreach ($f in $files) { if (Test-Path $f) { Copy-Item $f dist } }
+          Compress-Archive -Path dist\* -DestinationPath rickroll-mini.zip -Force
+          Get-Item rickroll-mini.zip | Select-Object Name, Length
 
       - uses: actions/upload-artifact@v4
         with:
-          name: rick.exe
-          path: rick.exe
+          name: windows-bundle
+          path: |
+            rick.exe
+            rickroll-mini.zip
 
   python:
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ ubuntu-latest, macos-latest ]
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
 
@@ -58,9 +64,12 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: rick.exe
+          name: windows-bundle
+          path: bundle
 
       - uses: softprops/action-gh-release@v2
         with:
-          files: rick.exe
+          files: |
+            bundle/rick.exe
+            bundle/rickroll-mini.zip
           generate_release_notes: true
